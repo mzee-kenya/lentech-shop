@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: lentech-shop-api-demo-07e9
+    runtime: docker
+    plan: free
+    region: frankfurt
+    rootDir: backend
+    dockerCommand: sh ./start-render.sh
+    healthCheckPath: /api/schema/
+    envVars:
+      - key: DB_ENGINE
+        value: postgresql
+      - key: DATABASE_URL
+        fromDatabase:
+          name: lentech-shop-db-demo-07e9
+          property: connectionString
+      - key: DB_SSLMODE
+        value: require
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_ALLOWED_HOSTS
+        value: lentech-shop-api-demo-07e9.onrender.com
+      - key: FRONTEND_ORIGINS
+        value: https://lentech-shop-frontend-demo-07e9.onrender.com
+      - key: FRONTEND_URL
+        value: https://lentech-shop-frontend-demo-07e9.onrender.com
+
+  - type: web
+    name: lentech-shop-frontend-demo-07e9
+    runtime: static
+    rootDir: lentech-shop-frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://lentech-shop-api-demo-07e9.onrender.com/api/v1
+
+databases:
+  - name: lentech-shop-db-demo-07e9
+    databaseName: lentech_shop
+    user: lentech
+    plan: free
+    region: frankfurt

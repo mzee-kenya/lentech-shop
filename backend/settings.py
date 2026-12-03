@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 
+from database_config import postgres_database_config
+
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
@@ -109,18 +111,27 @@ elif db_engine in {"mssql", "sqlserver", "azuresql"}:
         }
     }
 elif db_engine == "postgresql":
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("DB_NAME", "lentech_shop"),
-            "USER": os.getenv("DB_USER", "lentech"),
-            "PASSWORD": os.getenv("DB_PASSWORD", ""),
-            "HOST": os.getenv("DB_HOST", "127.0.0.1"),
-            "PORT": os.getenv("DB_PORT", "5432"),
-            "CONN_MAX_AGE": 60,
-            "OPTIONS": {"sslmode": os.getenv("DB_SSLMODE", "prefer")},
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if database_url:
+        DATABASES = {
+            "default": postgres_database_config(
+                database_url,
+                sslmode=os.getenv("DB_SSLMODE") or None,
+            )
         }
-    }
+    else:
+        DATABASES = {
+            "default": {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": os.getenv("DB_NAME", "lentech_shop"),
+                "USER": os.getenv("DB_USER", "lentech"),
+                "PASSWORD": os.getenv("DB_PASSWORD", ""),
+                "HOST": os.getenv("DB_HOST", "127.0.0.1"),
+                "PORT": os.getenv("DB_PORT", "5432"),
+                "CONN_MAX_AGE": 60,
+                "OPTIONS": {"sslmode": os.getenv("DB_SSLMODE", "prefer")},
+            }
+        }
 else:
     raise ImproperlyConfigured(
         "DB_ENGINE must be 'sqlite', 'postgresql', or 'sqlserver'."
