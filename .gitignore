@@ -1,0 +1,13 @@
+.copilot-azure/
+.env
+.env.*
+!.env.example
+*.sqlite3
+*.db
+/backend/lentech_shop
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+dist/

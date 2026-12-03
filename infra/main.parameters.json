@@ -1,0 +1,72 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environmentName": {
+      "value": "lentech-dev-07e9"
+    },
+    "location": {
+      "value": "switzerlandnorth"
+    },
+    "sqlLocation": {
+      "value": "austriaeast"
+    },
+    "sessionId": {
+      "value": "07e9b31a-282d-4602-8a76-38958f5cfb89"
+    },
+    "deployedBy": {
+      "value": "Azure CLI signed-in principal"
+    },
+    "createdAt": {
+      "value": "2026-12-02T07:09:34.1207771+03:00"
+    },
+    "resourceGroupName": {
+      "value": "rg-lentech-shop"
+    },
+    "storageResourceGroupName": {
+      "value": "rg-lentech-nexus"
+    },
+    "appInsightsResourceGroupName": {
+      "value": "rg-lentech-nexus"
+    },
+    "containerAppName": {
+      "value": "ca-lentech-dev-07e9"
+    },
+    "containerAppsEnvironmentName": {
+      "value": "cae-lentech-shop"
+    },
+    "containerRegistryName": {
+      "value": "ca9872a57430acr"
+    },
+    "sqlServerName": {
+      "value": "sql-lentech-dev-07e9"
+    },
+    "sqlDatabaseName": {
+      "value": "lentech_shop"
+    },
+    "sqlAdministratorObjectId": {
+      "value": "48a17739-7716-4f49-bf77-3557832aa911"
+    },
+    "sqlAdministratorDisplayName": {
+      "value": "Lenox Otieno"
+    },
+    "keyVaultName": {
+      "value": "kv-lentech-dev-07e9"
+    },
+    "storageAccountName": {
+      "value": "lentechmediablejow"
+    },
+    "mediaContainerName": {
+      "value": "media"
+    },
+    "logAnalyticsWorkspaceName": {
+      "value": "workspace-rglentechshopiEVO"
+    },
+    "appInsightsName": {
+      "value": "lentech-nexus"
+    },
+    "frontendUrl": {
+      "value": "https://lentechmediablejow.z1.web.core.windows.net/"
+    }
+  }
+}

@@ -1,0 +1,54 @@
+# TEMPLATE ONLY: configure the referenced secrets in Azure before deployment.
+apiVersion: containerapp.io/v2024-01-01
+kind: ContainerApp
+metadata:
+  name: backend-lentech-shop
+  resourceGroupName: rg-lentech-shop
+spec:
+  environmentId: "/subscriptions/ac474433-d589-42c4-acf9-639d3fd70035/resourceGroups/rg-lentech-shop/providers/Microsoft.App/managedEnvironments/cae-lentech-shop"
+  workloadProfile: Consumption
+  template:
+    spec:
+      containers:
+        - name: backend
+          image: python:3.13-slim
+          command: ["gunicorn"]
+          args:
+            - "--bind"
+            - "0.0.0.0:8000"
+            - "--timeout"
+            - "600"
+            - "--workers"
+            - "1"
+            - "wsgi:application"
+      env:
+        - name: DJANGO_DEBUG
+          value: "false"
+        - name: DJANGO_SECRET_KEY
+          secretRef: django-secret-key
+        - name: DJANGO_ALLOWED_HOSTS
+          value: lentech-shop.azurewebsites.net
+        - name: DB_ENGINE
+          value: sqlite
+        - name: DB_NAME
+          value: /home/db.sqlite3
+        - name: MEDIA_ROOT
+          value: /home/media
+        - name: FRONTEND_ORIGINS
+          value: https://lentech-shop.azurewebsites.net
+        - name: AZURE_STORAGE_ACCOUNT_NAME
+          value: lentechmediablejow
+        - name: AZURE_STORAGE_ACCOUNT_KEY
+          secretRef: azure-storage-account-key
+        - name: AZURE_STORAGE_CONTAINER
+          value: media
+        - name: DJANGO_SUPERUSER_EMAIL
+          value: admin@lentech.local
+        - name: DJANGO_SUPERUSER_PASSWORD
+          secretRef: django-superuser-password
+        - name: DJANGO_SUPERUSER_FULL_NAME
+          value: Local Admin
+      ingress:
+        external:
+          targetPort: 8000
+          transport: auto
