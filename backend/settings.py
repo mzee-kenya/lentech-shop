@@ -248,6 +248,11 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "Versioned REST API for the Lentech-shop marketplace.",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "ProductStatusEnum": "catalog.models.Product.Status",
+        "OrderStatusEnum": "commerce.models.Order.Status",
+        "DeliveryMethodCodeEnum": "commerce.models.DeliveryMethod.Code",
+    },
 }
 
 EMAIL_BACKEND = os.getenv(
