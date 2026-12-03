@@ -52,7 +52,7 @@ def create_order_from_cart(customer, checkout_data: dict) -> Order:
     locked_products = {
         product.pk: product
         for product in Product.objects.select_for_update()
-        .select_related("category", "seller")
+        .select_related("category")
         .filter(pk__in=product_ids)
     }
     subtotal = Decimal("0.00")
