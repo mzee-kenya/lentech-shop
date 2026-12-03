@@ -395,7 +395,7 @@ class MarketplaceAPITests(APITestCase):
             )
             self.assertEqual(duplicate.status_code, status.HTTP_200_OK)
 
-    @override_settings(MPESA_CONSUMER_KEY="", MPESA_CONSUMER_SECRET="")
+    @override_settings(MPESA_CONSUMER_KEY="", MPESA_CONSUMER_SECRET="", MPESA_CALLBACK_URL="")
     def test_stk_push_reports_unconfigured_credentials_without_faking_payment(self):
         order = Order.objects.create(
             customer=self.customer,
@@ -412,12 +412,15 @@ class MarketplaceAPITests(APITestCase):
             payment_status=Order.PaymentStatus.PENDING,
         )
         self.authenticate()
-        response = self.client.post(
-            "/api/v1/payments/mpesa/stk-push/",
-            {"orderReference": order.reference},
-            format="json",
-        )
+        with self.assertLogs("payments", level="ERROR") as captured:
+            response = self.client.post(
+                "/api/v1/payments/mpesa/stk-push/",
+                {"orderReference": order.reference},
+                format="json",
+            )
         self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertIn("MPESA_CONSUMER_KEY", "\n".join(captured.output))
+        self.assertIn("MPESA_CALLBACK_URL", "\n".join(captured.output))
         order.refresh_from_db()
         self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
 

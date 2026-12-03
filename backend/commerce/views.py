@@ -270,19 +270,31 @@ class AdminOrderStatusView(APIView):
         return Response(OrderSerializer(order, context={"request": request}).data)
 
 
-def _daraja_credentials_configured() -> bool:
+def _daraja_configuration_issues() -> list[str]:
+    required_settings = (
+        "MPESA_CONSUMER_KEY",
+        "MPESA_CONSUMER_SECRET",
+        "MPESA_SHORTCODE",
+        "MPESA_PASSKEY",
+        "MPESA_CALLBACK_SECRET",
+    )
+    issues = [name for name in required_settings if not getattr(settings, name)]
     callback = urlsplit(settings.MPESA_CALLBACK_URL)
-    return bool(
-        settings.MPESA_CONSUMER_KEY
-        and settings.MPESA_CONSUMER_SECRET
-        and settings.MPESA_SHORTCODE
-        and settings.MPESA_PASSKEY
-        and settings.MPESA_CALLBACK_SECRET
-        and callback.scheme == "https"
+    if not (
+        callback.scheme == "https"
         and callback.netloc
         and callback.username is None
         and callback.password is None
-    )
+    ):
+        issues.append("MPESA_CALLBACK_URL (must be HTTPS with a host and no embedded credentials)")
+    return issues
+
+
+def _daraja_credentials_configured() -> bool:
+    issues = _daraja_configuration_issues()
+    if issues:
+        logger.error("M-Pesa Daraja configuration is missing or invalid: %s", ", ".join(issues))
+    return not issues
 
 
 def _daraja_access_token() -> str:
