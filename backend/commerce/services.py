@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import transaction
 from rest_framework.exceptions import ValidationError
 
+from accounts.models import DeliveryAddress
 from catalog.models import Product
 from sellers.models import SellerProfile
 
@@ -94,6 +95,21 @@ def create_order_from_cart(customer, checkout_data: dict) -> Order:
         delivery_fee=delivery_method.fee,
         total=total,
     )
+
+    customer.full_name = checkout_data["fullName"].strip()
+    customer.phone_number = checkout_data["phone"].strip()
+    customer.save(update_fields=["full_name", "phone_number"])
+
+    address = customer.delivery_addresses.filter(is_default=True).first()
+    if address is None:
+        address = DeliveryAddress(user=customer, label="Home", is_default=True)
+    address.county = checkout_data["county"].strip()
+    address.town = checkout_data["town"].strip()
+    address.estate = checkout_data.get("estate", "").strip()
+    address.street = checkout_data["street"].strip()
+    address.instructions = checkout_data.get("instructions", "").strip()
+    address.is_default = True
+    address.save()
 
     for item, product in lines:
         OrderItem.objects.create(

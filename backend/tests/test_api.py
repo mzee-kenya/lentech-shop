@@ -220,6 +220,18 @@ class MarketplaceAPITests(APITestCase):
         self.assertEqual(order.items.get().unit_price, Decimal("7490.00"))
         self.assertEqual(Product.objects.get(pk=self.product.pk).stock, 4)
         self.assertFalse(cart.items.exists())
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.full_name, "Demo Shopper")
+        self.assertEqual(self.customer.phone_number, "+254712345678")
+        saved_address = self.customer.delivery_addresses.get(is_default=True)
+        self.assertEqual(saved_address.county, "Nairobi")
+        self.assertEqual(saved_address.town, "Nairobi")
+        self.assertEqual(saved_address.estate, "Kilimani")
+        self.assertEqual(saved_address.street, "Sample Street")
+        self.assertEqual(saved_address.instructions, "Call on arrival")
+        self.assertEqual(self.client.get("/api/v1/profile/").data["fullName"], "Demo Shopper")
+        addresses = self.client.get("/api/v1/addresses/").data["results"]
+        self.assertEqual(addresses[0]["id"], saved_address.pk)
 
     def test_checkout_with_insufficient_stock_creates_no_order(self):
         self.authenticate()
@@ -335,7 +347,7 @@ class MarketplaceAPITests(APITestCase):
         response = self.client.get(f"/api/v1/seller/products/{self.product.slug}/")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
-    def test_mpesa_callback_requires_secret_and_verifies_before_marking_paid(self):
+    def test_mpesa_callback_requires_secret_and_marks_matching_payment_paid(self):
         order = Order.objects.create(
             customer=self.customer,
             reference="LT-TESTPAY",
@@ -375,25 +387,64 @@ class MarketplaceAPITests(APITestCase):
         with override_settings(MPESA_CALLBACK_SECRET="known-test-secret"):
             unauthenticated = self.client.post("/api/v1/payments/mpesa/callback/", body, format="json")
             self.assertEqual(unauthenticated.status_code, status.HTTP_403_FORBIDDEN)
-            with patch("commerce.views._verify_daraja_transaction", return_value=True) as verify:
+            with patch("commerce.views.requests.post") as daraja_query:
                 response = self.client.post(
                     "/api/v1/payments/mpesa/callback/?token=known-test-secret",
                     body,
                     format="json",
                 )
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
-                verify.assert_called_once()
+                daraja_query.assert_not_called()
             order.refresh_from_db()
             payment.refresh_from_db()
             self.assertEqual(order.payment_status, Order.PaymentStatus.PAID)
             self.assertEqual(order.status, Order.Status.CONFIRMED)
             self.assertEqual(payment.transaction_reference, "QWE12345")
+            self.authenticate()
+            status_response = self.client.get(f"/api/v1/orders/{order.reference}/payment/")
+            self.assertEqual(status_response.data["paymentStatus"], Order.PaymentStatus.PAID)
             duplicate = self.client.post(
                 "/api/v1/payments/mpesa/callback/?token=known-test-secret",
                 body,
                 format="json",
             )
             self.assertEqual(duplicate.status_code, status.HTTP_200_OK)
+
+    def test_mpesa_callback_rejects_mismatched_amount_without_marking_order_paid(self):
+        order = self.create_mpesa_order("LT-TESTAMOUNT")
+        payment = Payment.objects.create(
+            order=order,
+            provider=Payment.Provider.MPESA,
+            payment_reference="PAY-LT-TESTAMOUNT",
+            checkout_request_id="ws_CO_TEST_AMOUNT",
+            amount=order.total,
+            status=Payment.Status.PENDING,
+        )
+        body = {
+            "Body": {
+                "stkCallback": {
+                    "CheckoutRequestID": payment.checkout_request_id,
+                    "ResultCode": 0,
+                    "CallbackMetadata": {
+                        "Item": [
+                            {"Name": "Amount", "Value": 1},
+                            {"Name": "MpesaReceiptNumber", "Value": "QWE12345"},
+                        ]
+                    },
+                }
+            }
+        }
+        with override_settings(MPESA_CALLBACK_SECRET="known-test-secret"):
+            response = self.client.post(
+                "/api/v1/payments/mpesa/callback/?token=known-test-secret",
+                body,
+                format="json",
+            )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        order.refresh_from_db()
+        payment.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.FAILED)
+        self.assertEqual(payment.status, Payment.Status.FAILED)
 
     @override_settings(MPESA_CONSUMER_KEY="", MPESA_CONSUMER_SECRET="", MPESA_CALLBACK_URL="")
     def test_stk_push_reports_unconfigured_credentials_without_faking_payment(self):

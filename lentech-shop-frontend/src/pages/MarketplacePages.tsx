@@ -366,9 +366,15 @@ function mapOrder(order: ApiOrder): CompletedOrder {
 
 export function CheckoutPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { cartItems, refreshCommerce, cartLoading } = useStorefront()
-  const { user } = useAuth()
+  const { user, reloadProfile } = useAuth()
   const productsQuery = useProducts()
+  const addressesQuery = useQuery({
+    queryKey: ['account', 'addresses'],
+    queryFn: () => getAllPages<ApiAddress>('/addresses/'),
+    enabled: Boolean(user),
+  })
   const deliveryQuery = useQuery({
     queryKey: ['delivery-methods'],
     queryFn: () => getAllPages<DeliveryMethod>('/shipping/methods/'),
@@ -387,6 +393,7 @@ export function CheckoutPage() {
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
   const selectedDelivery = deliveryQuery.data?.find((method) => method.code === deliveryMethod)
   const deliveryFee = Number(selectedDelivery?.fee ?? 0)
+  const savedAddress = addressesQuery.data?.find((address) => address.is_default) ?? addressesQuery.data?.[0]
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -418,15 +425,21 @@ export function CheckoutPage() {
         paymentMethod,
       })
       const order = mapOrder(response.data)
+      try {
+        await reloadProfile()
+        await queryClient.invalidateQueries({ queryKey: ['account', 'addresses'] })
+      } catch (error) {
+        order.paymentNotice = `Your order was created, but your saved checkout details could not be refreshed: ${getApiError(error).message}`
+      }
       if (paymentMethod === 'M-Pesa') {
         try {
           const paymentResponse = await api.post<{ customerMessage?: string }>('/payments/mpesa/stk-push/', {
             orderReference: order.reference,
             phone,
           })
-          order.paymentNotice = `${paymentResponse.data.customerMessage ?? 'An M-Pesa payment prompt was requested.'} Your order is not marked paid until the payment is verified.`
+          order.paymentNotice = [order.paymentNotice, `${paymentResponse.data.customerMessage ?? 'An M-Pesa payment prompt was requested.'} Your order is not marked paid until the payment is verified.`].filter(Boolean).join(' ')
         } catch (error) {
-          order.paymentNotice = `Your order was created, but the M-Pesa request could not be started: ${getApiError(error).message}`
+          order.paymentNotice = [order.paymentNotice, `Your order was created, but the M-Pesa request could not be started: ${getApiError(error).message}`].filter(Boolean).join(' ')
         }
       }
       try {
@@ -447,7 +460,7 @@ export function CheckoutPage() {
     }
   }
 
-  if (cartLoading || productsQuery.isLoading || deliveryQuery.isLoading) {
+  if (cartLoading || productsQuery.isLoading || deliveryQuery.isLoading || addressesQuery.isLoading) {
     return <main className="market-page"><div className="market-container"><StoreBreadcrumb current="Checkout" /><p role="status">Preparing your checkout…</p></div></main>
   }
 
@@ -477,18 +490,19 @@ export function CheckoutPage() {
               <div className="market-section-heading"><span>01</span><div><h2>Customer information</h2><p>Who should we keep updated?</p></div></div>
               <div className="market-form-grid">
                 <label>Full name<input name="fullName" autoComplete="name" required minLength={2} placeholder="Your full name" defaultValue={user?.fullName ?? ''} /></label>
-                <label>Email address<input name="email" type="email" autoComplete="email" required placeholder="you@example.com" defaultValue={user?.email ?? ''} /></label>
+                <label>Email address<input name="email" type="email" autoComplete="email" required readOnly value={user?.email ?? ''} /></label>
                 <label>Phone number<input name="phone" type="tel" autoComplete="tel" required placeholder="+254 7XX XXX XXX" defaultValue={user?.phone ?? ''} onChange={() => setPhoneError('')} aria-describedby={phoneError ? 'checkout-phone-error' : undefined} />{phoneError && <small id="checkout-phone-error" className="market-field-error">{phoneError}</small>}</label>
               </div>
+              {addressesQuery.isError && <p className="market-form-error" role="alert">{getApiError(addressesQuery.error, 'Your saved address could not be loaded. You can still enter it below.').message}</p>}
             </section>
             <section className="market-form-card">
               <div className="market-section-heading"><span>02</span><div><h2>Delivery address</h2><p>Where should we bring your order?</p></div></div>
               <div className="market-form-grid">
-                <label>County<input name="county" autoComplete="address-level1" required placeholder="e.g. Nairobi" /></label>
-                <label>Town or city<input name="town" autoComplete="address-level2" required placeholder="e.g. Nairobi" /></label>
-                <label>Estate or area<input name="estate" required placeholder="e.g. Kilimani" /></label>
-                <label>Building or street<input name="street" autoComplete="street-address" required placeholder="Street, building and floor" /></label>
-                <label className="market-form-span">Delivery instructions <span className="market-optional">(optional)</span><textarea name="instructions" rows={3} placeholder="Landmarks or details for the rider" /></label>
+                <label>County<input name="county" autoComplete="address-level1" required placeholder="e.g. Nairobi" defaultValue={savedAddress?.county ?? ''} /></label>
+                <label>Town or city<input name="town" autoComplete="address-level2" required placeholder="e.g. Nairobi" defaultValue={savedAddress?.town ?? ''} /></label>
+                <label>Estate or area<input name="estate" required placeholder="e.g. Kilimani" defaultValue={savedAddress?.estate ?? ''} /></label>
+                <label>Building or street<input name="street" autoComplete="street-address" required placeholder="Street, building and floor" defaultValue={savedAddress?.street ?? ''} /></label>
+                <label className="market-form-span">Delivery instructions <span className="market-optional">(optional)</span><textarea name="instructions" rows={3} placeholder="Landmarks or details for the rider" defaultValue={savedAddress?.instructions ?? ''} /></label>
               </div>
             </section>
             <section className="market-form-card">
@@ -885,7 +899,16 @@ export function InformationPage({ path }: { path: string }) {
     <main className="market-page"><div className="market-container market-copy-page">
       <StoreBreadcrumb current={page.title} />
       <PageIntro eyebrow={page.eyebrow} title={page.title} description={page.intro} />
-      <div className="market-copy-sections">{page.sections.map((section) => <section key={section.title}><h2>{section.title}</h2><p>{section.body}</p></section>)}</div>
+      <div className="market-copy-sections">
+        {page.sections.map((section) => <section key={section.title}><h2>{section.title}</h2><p>{section.body}</p></section>)}
+        {path === '/about' && (
+          <section>
+            <h2>Built by Lentech Software Solution</h2>
+            <p>For inquiries, email <a href="mailto:lenox11458@gmail.com">lenox11458@gmail.com</a>.</p>
+            <p>GitHub: <a href="https://github.com/mzee-kenya" target="_blank" rel="noreferrer">mzee-kenya</a></p>
+          </section>
+        )}
+      </div>
       <Link className="market-inline-link" to="/shop"><ArrowLeft size={15} /> Back to the shop</Link>
     </div></main>
   )

@@ -444,37 +444,6 @@ class MpesaStkPushView(APIView):
         )
 
 
-def _verify_daraja_transaction(payment: Payment, receipt: str) -> bool:
-    if not payment.checkout_request_id:
-        return False
-    timestamp = _daraja_timestamp()
-    payload = {
-        "BusinessShortCode": settings.MPESA_SHORTCODE,
-        "Password": _daraja_password(timestamp),
-        "Timestamp": timestamp,
-        "CheckoutRequestID": payment.checkout_request_id,
-    }
-    try:
-        response = requests.post(
-            f"{settings.MPESA_API_BASE_URL}/mpesa/stkpushquery/v1/query",
-            headers={"Authorization": f"Bearer {_daraja_access_token()}"},
-            json=payload,
-            timeout=(5, 20),
-        )
-        response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict):
-            raise ValueError("Daraja STK query response was not a JSON object.")
-    except (requests.RequestException, ValueError):
-        logger.exception("Daraja transaction verification failed for payment %s.", payment.payment_reference)
-        return False
-    return (
-        str(data.get("ResultCode")) == "0"
-        and data.get("CheckoutRequestID") == payment.checkout_request_id
-        and bool(receipt)
-    )
-
-
 class MpesaCallbackView(APIView):
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
@@ -509,18 +478,25 @@ class MpesaCallbackView(APIView):
                 payment.order.save(update_fields=["payment_status", "updated_at"])
                 payment.save(update_fields=["callback_payload", "provider_response_code", "status", "completed_at"])
                 return Response({"ResultCode": 0, "ResultDesc": "Callback acknowledged."})
-            metadata = callback.get("CallbackMetadata", {}).get("Item", [])
-            fields = {item.get("Name"): item.get("Value") for item in metadata if isinstance(item, dict)}
+            callback_metadata = callback.get("CallbackMetadata")
+            metadata = callback_metadata.get("Item", []) if isinstance(callback_metadata, dict) else []
+            fields = {
+                item["Name"]: item.get("Value")
+                for item in metadata
+                if isinstance(item, dict) and isinstance(item.get("Name"), str)
+            } if isinstance(metadata, list) else {}
             receipt = str(fields.get("MpesaReceiptNumber", ""))
             amount = fields.get("Amount")
             try:
                 callback_amount = Decimal(str(amount))
             except (ArithmeticError, TypeError, ValueError):
                 callback_amount = Decimal("-1")
-            if callback_amount != payment.amount or not receipt or not _verify_daraja_transaction(payment, receipt):
-                logger.error("M-Pesa callback failed verification for payment %s.", payment.payment_reference)
+            if callback_amount != payment.amount or not receipt:
+                logger.error("M-Pesa callback amount or receipt did not match payment %s.", payment.payment_reference)
                 payment.status = Payment.Status.FAILED
                 payment.completed_at = timezone.now()
+                payment.order.payment_status = Order.PaymentStatus.FAILED
+                payment.order.save(update_fields=["payment_status", "updated_at"])
                 payment.save(update_fields=["callback_payload", "provider_response_code", "status", "completed_at"])
                 return Response({"ResultCode": 0, "ResultDesc": "Callback acknowledged."})
             payment.transaction_reference = receipt

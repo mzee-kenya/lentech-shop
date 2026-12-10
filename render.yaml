@@ -26,6 +26,8 @@ services:
         value: https://lentech-shop-frontend-demo-07e9.onrender.com
       - key: FRONTEND_URL
         value: https://lentech-shop-frontend-demo-07e9.onrender.com
+      - key: CLOUDINARY_URL
+        sync: false
 
   - type: web
     name: lentech-shop-frontend-demo-07e9
